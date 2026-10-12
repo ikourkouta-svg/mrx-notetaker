@@ -42,10 +42,14 @@ LEAD_IN = float(os.environ.get("NOTETAKER_LEAD_IN", 15))           # kept in fro
 MIN_TRIM = float(os.environ.get("NOTETAKER_MIN_TRIM", 60))         # below this, not worth re-encoding
 
 
-def meeting_app_on_mic():
+def mic_holders():
     out = subprocess.run(["pactl", "-f", "json", "list", "source-outputs"], capture_output=True, text=True).stdout
-    for o in json.loads(out or "[]"):
-        binary = (o["properties"].get("application.process.binary") or "").lower()
+    return [(o["properties"].get("application.process.binary") or "").lower()
+            for o in json.loads(out or "[]")]
+
+
+def meeting_app_on_mic():
+    for binary in mic_holders():
         if binary.startswith(MEETING_APPS):
             return binary
     return None
@@ -187,11 +191,21 @@ def main():
             if meeting_app_on_mic():
                 last_seen = time.time()
 
+    # Six Teams meetings went unrecorded between 5 and 8 Oct 2026 and there was no way to tell
+    # whether this process had seen them under a name it does not know, because it only ever
+    # logged the calls it did take. An unrecognised app on the microphone is now logged once per
+    # name, which is the one fact needed to decide between adding a name and a user not joining.
+    unknown = set()
     while True:
         app = meeting_app_on_mic()
         if app:
             print(f"call detected ({app})", flush=True)
             record(args.user, outbox, until_call_ends, app=app)
+        else:
+            for binary in mic_holders():
+                if binary and binary not in unknown:
+                    unknown.add(binary)
+                    print(f"on the microphone but not a known meeting app: {binary}", flush=True)
         time.sleep(POLL)
 
 

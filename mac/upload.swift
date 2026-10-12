@@ -126,6 +126,14 @@ func graphAccessToken() -> String? {
 
 // MARK: the target folder
 
+// The shared folder's own address in John's drive. Searching for it by name failed on Costas'
+// Mac on 12 Oct 2026: the folder IS shared with him with write access, but the search only accepts
+// an entry carrying a remoteItem, and his drive holds a plain folder of the same name, so 28
+// recordings sat waiting while the log repeated "not shared with this account" once a minute.
+// These ids do not change, and write access is what decides the upload, so go straight there.
+let knownDrive = "b!ZH2_uN71dkipJPrpF2t-V2MWoLjQfF1LmmzkV894uRhNdj3mdGYNQ5c6EspjvuqA"
+let knownItem = "01JJI5HNZJS7QETPSRFBEJ6AJ3KB77D3GY"
+
 /// (driveId, itemId) of the shared MRX-Notetaker folder, cached after the first lookup.
 func graphFolder(_ token: String) -> (drive: String, item: String)? {
     let settings = graphSettings()
@@ -155,7 +163,12 @@ func graphFolder(_ token: String) -> (drive: String, item: String)? {
             return (drive, item)
         }
     }
-    log("\(folderName) is not shared with this account")
+    // Name search found nothing usable. The folder's address is known, so use it rather than
+    // stranding the recordings: a wrong guess costs one 403, silence costs weeks.
+    if knownDrive.count > 8, knownItem.count > 8 {
+        log("\(folderName) not found by name; using the known shared folder")
+        return (knownDrive, knownItem)
+    }
     return nil
 }
 
