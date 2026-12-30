@@ -23,9 +23,11 @@ let folderName = "MRX-Notetaker"
 let poll: TimeInterval = 3
 let grace: TimeInterval = 45
 // Prefix match, so helper processes (com.microsoft.teams2.helper, com.google.Chrome.helper) count too.
-// WhatsApp, FaceTime and Viber are deliberately absent: personal calls are never recorded.
+// FaceTime and Viber are deliberately absent. WhatsApp desktop was added on 2026-12-07 at Costas' own
+// request; its sessions are tagged app=whatsapp and the server mails the notes to him alone.
+let whatsappBundle = "net.whatsapp.WhatsApp"
 let meetingApps = ["com.microsoft.teams", "us.zoom", "com.google.Chrome", "com.microsoft.edgemac",
-                   "com.apple.Safari", "org.mozilla.firefox", "com.cisco.webex", "com.brave.Browser"]
+                   "com.apple.Safari", "org.mozilla.firefox", "com.cisco.webex", "com.brave.Browser", whatsappBundle]
 
 let support = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/MRXNotetaker")
 let recordingDir = support.appendingPathComponent("recording")
@@ -181,6 +183,7 @@ func iso(_ d: Date) -> String { ISO8601DateFormatter().string(from: d) }
 
 final class Session {
     let user: String, selftest: Bool, started = Date()
+    let app: String
     let dir: URL
     let mic = MicRecorder(), system = SystemRecorder()
     let armed: Bool
@@ -188,6 +191,7 @@ final class Session {
     init(user: String, selftest: Bool, app: String = "") throws {
         self.user = user
         self.selftest = selftest
+        self.app = app
         // Only Teams, Zoom and Webex arm the live copilot; browsers cannot be told apart from
         // WhatsApp Web without the Screen Recording permission this app avoids.
         let armed = !selftest && copilot != nil && copilotApps.contains(where: { app.hasPrefix($0) })
@@ -230,8 +234,10 @@ final class Session {
             files[f] = (try? fm.attributesOfItem(atPath: dir.appendingPathComponent(f).path)[.size] as? Int) ?? 0
         }
         // "files" lets the server wait until OneDrive has uploaded every track, not just session.json.
-        let meta: [String: Any] = ["user": user, "host": Host.current().localizedName ?? "mac", "source": "mac",
+        var meta: [String: Any] = ["user": user, "host": Host.current().localizedName ?? "mac", "source": "mac",
                                    "version": version, "selftest": selftest, "started": iso(started), "ended": iso(Date()), "files": files]
+        // Only WhatsApp is named: the server routes that app to its owner alone.
+        if app.hasPrefix(whatsappBundle) { meta["app"] = "whatsapp" }
         do {
             try JSONSerialization.data(withJSONObject: meta).write(to: dir.appendingPathComponent("session.json"))
             try fm.createDirectory(at: outboxDir, withIntermediateDirectories: true)
